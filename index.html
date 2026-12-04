@@ -25,7 +25,8 @@
 
   /* bottom controls */
   #bar { position:fixed; left:0; right:0; bottom:0; padding:12px 16px calc(env(safe-area-inset-bottom) + 16px);
-    display:flex; gap:10px; justify-content:center; background:linear-gradient(#0000, #000b); }
+    display:flex; flex-wrap:wrap; gap:8px; justify-content:center; background:linear-gradient(#0000, #000b); }
+  @media (max-width:420px) { #bar button { padding:0 14px; font-size:15px; } }
   button { font:inherit; color:var(--ink); background:#ffffff1f; border:1px solid #ffffff2e; border-radius:999px;
     min-height:48px; padding:0 18px; cursor:pointer; -webkit-tap-highlight-color:transparent; }
   button:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
@@ -81,6 +82,7 @@
   <button id="flip">Flip camera</button>
   <button id="drawBtn" aria-pressed="false">Air draw</button>
   <button id="clear" hidden>Clear</button>
+  <button id="soundBtn" aria-pressed="true">Sound</button>
 </div>
 
 <script type="module">
@@ -101,6 +103,59 @@ const HAND_COLORS = ["#3ee6a8", "#ffb547"];
 let recognizer, stream, facing = "user", drawing = false;
 let lastVideoTime = -1, lastPoint = [null, null];
 let frames = 0, fpsT = performance.now();
+
+// ---- sound (Web Audio, no files) ----
+let actx, master, soundOn = true, drawOsc, drawGain;
+function initAudio() {
+  if (!actx) {
+    actx = new (window.AudioContext || window.webkitAudioContext)();
+    master = actx.createGain(); master.gain.value = 0.6; master.connect(actx.destination);
+  }
+  if (actx.state === "suspended") actx.resume();
+}
+function blip(freq, { dur = 0.2, type = "sine", vol = 0.35, when = 0, slideTo } = {}) {
+  if (!actx || !soundOn) return;
+  const t = actx.currentTime + when;
+  const o = actx.createOscillator(), g = actx.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, t);
+  if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(vol, t + 0.012);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(master); o.start(t); o.stop(t + dur + 0.05);
+}
+// C major pentatonic, one note per finger total (0–10)
+const SCALE = [196, 261.63, 293.66, 329.63, 392, 440, 523.25, 587.33, 659.25, 783.99, 880];
+const GESTURE_SOUNDS = {
+  Thumb_Up:    () => { blip(523.25, { type: "triangle" }); blip(783.99, { type: "triangle", when: 0.1 }); },
+  Thumb_Down:  () => { blip(392, { type: "triangle" }); blip(261.63, { type: "triangle", when: 0.1, dur: 0.3 }); },
+  Victory:     () => { blip(880, { dur: 0.12 }); blip(1174.66, { dur: 0.2, when: 0.08 }); },
+  Closed_Fist: () => blip(160, { type: "sine", dur: 0.25, vol: 0.6, slideTo: 55 }),
+  Open_Palm:   () => [523.25, 659.25, 783.99].forEach((f) => blip(f, { dur: 0.5, vol: 0.15 })),
+  Pointing_Up: () => blip(1318.5, { dur: 0.15, vol: 0.2 }),
+  ILoveYou:    () => [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => blip(f, { when: i * 0.07, dur: 0.25, vol: 0.2 })),
+};
+// only play when a value has held steady for a few frames, so jitter doesn't spam sounds
+function stable(frames, onChange) {
+  let cand, count = 0, current;
+  return (v) => {
+    if (v === cand) count++; else { cand = v; count = 1; }
+    if (count === frames && v !== current) { current = v; onChange(v); }
+  };
+}
+const onFingerCount = stable(5, (n) => { if (n !== null) blip(SCALE[Math.min(n, 10)], { type: "triangle", dur: 0.22 }); });
+const onGesture = stable(4, (g) => { if (g && GESTURE_SOUNDS[g]) GESTURE_SOUNDS[g](); });
+function drawTone(y) { // y: 0 (top) .. 1 (bottom), or null when not pinching
+  if (!actx) return;
+  if (!drawOsc) {
+    drawOsc = actx.createOscillator(); drawOsc.type = "sine";
+    drawGain = actx.createGain(); drawGain.gain.value = 0;
+    drawOsc.connect(drawGain).connect(master); drawOsc.start();
+  }
+  const t = actx.currentTime;
+  drawGain.gain.setTargetAtTime(y !== null && soundOn ? 0.16 : 0, t, 0.04);
+  if (y !== null) drawOsc.frequency.setTargetAtTime(180 * Math.pow(6, 1 - Math.min(Math.max(y, 0), 1)), t, 0.03);
+}
 
 // ---- load model ----
 async function makeRecognizer(delegate) {
@@ -148,6 +203,7 @@ video.addEventListener("loadedmetadata", sizeCanvases);
 
 $("go").addEventListener("click", async () => {
   $("go").disabled = true;
+  try { initAudio(); } catch (e) { console.warn("No audio", e); }
   try {
     if (!navigator.mediaDevices?.getUserMedia) throw new Error("This browser can't open the camera here. Open the page over https.");
     await startCamera();
@@ -174,6 +230,13 @@ $("drawBtn").addEventListener("click", () => {
   lastPoint = [null, null];
 });
 $("clear").addEventListener("click", () => ictx.clearRect(0, 0, ink.width, ink.height));
+$("soundBtn").addEventListener("click", () => {
+  soundOn = !soundOn;
+  $("soundBtn").setAttribute("aria-pressed", soundOn);
+  $("soundBtn").textContent = soundOn ? "Sound" : "Muted";
+  try { initAudio(); } catch {}
+  if (!soundOn) drawTone(null);
+});
 
 // ---- geometry helpers ----
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -217,6 +280,7 @@ function render(res) {
   const hands = res.landmarks || [];
   let total = 0;
   const names = [];
+  let firstGesture = null, pinchY = null;
 
   hands.forEach((lm, i) => {
     const color = HAND_COLORS[i % 2];
@@ -225,7 +289,10 @@ function render(res) {
     total += countFingers(lm);
 
     const g = res.gestures?.[i]?.[0];
-    if (g && g.categoryName !== "None" && g.score > 0.55) names.push(GESTURES[g.categoryName] || g.categoryName);
+    if (g && g.categoryName !== "None" && g.score > 0.55) {
+      names.push(GESTURES[g.categoryName] || g.categoryName);
+      firstGesture ??= g.categoryName;
+    }
 
     // MediaPipe assumes a mirrored image, so flip its label for the real hand
     const raw = res.handedness?.[i]?.[0]?.categoryName;
@@ -242,9 +309,13 @@ function render(res) {
       octx.restore();
     }
 
-    if (drawing) airDraw(lm, i, color);
+    if (drawing && airDraw(lm, i, color) && pinchY === null) pinchY = lm[8].y;
   });
   for (let i = hands.length; i < 2; i++) lastPoint[i] = null;
+
+  onFingerCount(hands.length ? total : null);
+  onGesture(drawing ? null : firstGesture);
+  drawTone(drawing ? pinchY : null);
 
   $("fingers").textContent = hands.length ? total : "–";
   $("gesture").textContent = names.length ? names.join("  ") : "–";
@@ -266,9 +337,10 @@ function airDraw(lm, i, color) {
       ictx.beginPath(); ictx.moveTo(prev.x, prev.y); ictx.lineTo(p.x, p.y); ictx.stroke();
     }
     lastPoint[i] = p;
-  } else {
-    lastPoint[i] = null;
+    return true;
   }
+  lastPoint[i] = null;
+  return false;
 }
 </script>
 </body>
