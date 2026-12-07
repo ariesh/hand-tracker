@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d1117">
+<title>Gesture Leave Approvals</title>
+<style>
+  :root {
+    --bg:#0d1117; --panel:#161c25; --ink:#eef2f6; --dim:#94a1b0;
+    --card:#fbfcfd; --cardInk:#18202b; --cardDim:#5d6b7b; --line:#e4e8ee;
+    --ok:#22c482; --no:#f2545b; --skip:#8d9aab; --undo:#f5a524;
+  }
+  * { box-sizing:border-box; min-width:0; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--ink);
+    font:16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { display:flex; flex-direction:column; min-height:100dvh; overflow-x:hidden;
+    padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  button { font:inherit; cursor:pointer; -webkit-tap-highlight-color:transparent; }
+  button:focus-visible { outline:3px solid var(--undo); outline-offset:2px; }
+  @media (prefers-reduced-motion:reduce) { *,*::before,*::after { animation:none!important; transition:none!important; } }
+
+  header { display:flex; align-items:baseline; justify-content:space-between; gap:12px; padding:16px 18px 6px; }
+  header h1 { font-size:20px; margin:0; letter-spacing:-.01em; }
+  #progress { color:var(--dim); font-size:14px; white-space:nowrap; }
+  .sample { color:var(--dim); font-size:12px; padding:0 18px; }
+
+  /* card stack */
+  main { flex:1; display:grid; place-items:center; padding:12px 16px; position:relative; }
+  #stack { position:relative; width:100%; max-width:420px; height:390px; }
+  .card { position:absolute; inset:0; background:var(--card); color:var(--cardInk); border-radius:22px;
+    padding:20px; box-shadow:0 18px 40px #0007; display:flex; flex-direction:column; gap:14px;
+    transition:transform .45s cubic-bezier(.2,.8,.2,1), opacity .45s; }
+  .card.behind { transform:translateY(14px) scale(.95); opacity:.55; }
+  .card.out-approve { transform:translateX(120%) rotate(12deg); opacity:0; }
+  .card.out-reject  { transform:translateX(-120%) rotate(-12deg); opacity:0; }
+  .card.out-skip    { transform:translateY(70%) scale(.9); opacity:0; }
+  .card.in-undo { animation:undoIn .4s ease; }
+  @keyframes undoIn { from { transform:translateY(-30px) scale(.96); opacity:0; } }
+  .who { display:flex; gap:12px; align-items:center; }
+  .avatar { width:48px; height:48px; border-radius:50%; display:grid; place-items:center; font-weight:700; color:#fff; flex:none; }
+  .who b { display:block; font-size:18px; line-height:1.2; }
+  .who span { color:var(--cardDim); font-size:14px; }
+  .type { display:inline-block; font-size:13px; font-weight:600; padding:4px 10px; border-radius:999px; background:#eef1f5; }
+  .dates { font-size:28px; font-weight:750; line-height:1.1; letter-spacing:-.02em; }
+  .dates small { display:block; font-size:15px; font-weight:500; color:var(--cardDim); letter-spacing:0; margin-top:4px; }
+  .facts { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:0; }
+  .facts div { border-top:1px solid var(--line); padding-top:8px; }
+  .facts dt { font-size:12px; color:var(--cardDim); }
+  .facts dd { margin:0; font-weight:600; }
+  .reason { font-size:15px; color:#2d3846; margin:0; }
+  .flag { font-size:13px; font-weight:600; color:#9a4a00; background:#fff1dc; border-radius:10px; padding:8px 10px; }
+  .stamp { position:absolute; top:22px; right:20px; font-weight:800; font-size:20px; padding:4px 12px;
+    border:3px solid currentColor; border-radius:8px; transform:rotate(8deg); opacity:0; transition:opacity .15s; }
+  .card.out-approve .stamp, .card.out-reject .stamp, .card.out-skip .stamp { opacity:1; }
+
+  /* done state */
+  #done { max-width:420px; width:100%; background:var(--panel); border-radius:22px; padding:22px; }
+  #done h2 { margin:0 0 6px; font-size:26px; }
+  #done ul { list-style:none; padding:0; margin:14px 0; display:grid; gap:8px; }
+  #done li { display:flex; justify-content:space-between; gap:10px; border-top:1px solid #ffffff14; padding-top:8px; font-size:15px; }
+  #done li b { white-space:nowrap; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Leave approvals</h1>
+  <div id="progress" aria-live="polite"></div>
+</header>
+<div class="sample">Sample requests for a prototype, not real employees.</div>
+
+<main>
+  <div id="stack" aria-live="polite"></div>
+  <div id="done" hidden></div>
+</main>
+
+<style>
+  /* gesture dock */
+  #dock { display:grid; grid-template-columns:132px minmax(0,1fr); gap:14px; align-items:center; padding:10px 16px 6px;
+    max-width:560px; width:100%; margin:0 auto; }
+  #cam { position:relative; width:132px; height:132px; border-radius:20px; overflow:hidden; background:#000; }
+  #cam video, #cam canvas { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; transform:scaleX(-1); }
+  #cam .off { position:absolute; inset:0; display:grid; place-items:center; text-align:center; font-size:12px; color:var(--dim); padding:10px; }
+  #ring { position:absolute; inset:0; width:100%; height:100%; transform:none; pointer-events:none; }
+  #ringFg { transition:stroke .15s; }
+  #now { position:absolute; left:0; right:0; bottom:6px; text-align:center; font-size:30px; line-height:1; text-shadow:0 2px 6px #000a; }
+  .legend { display:grid; grid-template-columns:1fr 1fr; gap:6px 12px; margin:0; padding:0; list-style:none; font-size:14px; }
+  .legend li { display:flex; align-items:center; gap:8px; color:var(--dim); border-radius:10px; padding:4px 6px; transition:background .15s,color .15s; }
+  .legend li.on { background:#ffffff14; color:var(--ink); }
+  .legend .e { font-size:20px; }
+  #hint { grid-column:1 / -1; font-size:13px; color:var(--dim); min-height:1.3em; }
+
+  /* tap fallback */
+  #actions { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:8px; padding:8px 16px 16px; max-width:560px; width:100%; margin:0 auto; }
+  #actions button { min-height:48px; border-radius:14px; border:1px solid #ffffff22; background:var(--panel); color:var(--ink); font-weight:600; font-size:15px; }
+  #actions .a { background:var(--ok); border-color:var(--ok); color:#04261a; }
+  #actions .r { background:var(--no); border-color:var(--no); color:#2b0306; }
+  #actions button:disabled { opacity:.4; }
+  @media (max-width:360px) { #actions button { font-size:13px; } }
+
+  /* intro */
+  #intro { position:fixed; inset:0; z-index:9; background:radial-gradient(circle at 50% 30%, #143528, var(--bg) 70%);
+    display:grid; place-items:center; padding:24px; text-align:center; }
+  #intro h2 { font-size:36px; line-height:1.05; margin:0 0 12px; }
+  #intro p { color:var(--dim); max-width:34ch; margin:0 auto 22px; }
+  #go { min-height:56px; padding:0 30px; border-radius:999px; border:0; background:var(--ok); color:#04261a; font-weight:700; font-size:18px; }
+  #go:disabled { opacity:.6; }
+  #noCam { display:block; margin:14px auto 0; background:none; border:0; color:var(--dim); text-decoration:underline; min-height:44px; }
+  #msg { color:var(--undo); font-size:14px; min-height:1.4em; margin-top:10px; }
+  .big { font-size:44px; letter-spacing:6px; margin-bottom:14px; }
+</style>
+
+<section id="dock" aria-label="Gesture controls">
+  <div id="cam">
+    <video id="video" playsinline muted autoplay></video>
+    <canvas id="overlay"></canvas>
+    <div class="off" id="camOff">Camera off</div>
+    <svg id="ring" viewBox="0 0 132 132" aria-hidden="true">
+      <rect x="4" y="4" width="124" height="124" rx="18" fill="none" stroke="#ffffff22" stroke-width="6"/>
+      <rect id="ringFg" x="4" y="4" width="124" height="124" rx="18" fill="none" stroke="var(--ok)" stroke-width="6"
+        pathLength="100" stroke-dasharray="100" stroke-dashoffset="100" stroke-linecap="round"/>
+    </svg>
+    <div id="now"></div>
+  </div>
+  <ul class="legend">
+    <li data-k="approve"><span class="e">👍</span>Approve</li>
+    <li data-k="reject"><span class="e">👎</span>Reject</li>
+    <li data-k="skip"><span class="e">✋</span>Later</li>
+    <li data-k="undo"><span class="e">✊</span>Undo</li>
+    <li id="hint" aria-live="polite">Hold a gesture for a second to confirm.</li>
+  </ul>
+</section>
+
+<div id="actions">
+  <button class="r" data-act="reject">Reject</button>
+  <button data-act="skip">Later</button>
+  <button data-act="undo">Undo</button>
+  <button class="a" data-act="approve">Approve</button>
+</div>
+
+<div id="intro">
+  <div>
+    <div class="big" aria-hidden="true">👍 👎 ✋</div>
+    <h2>Approve leave<br>without touching</h2>
+    <p>Hold up a gesture for about a second to approve, reject or postpone each request. A ring fills while it confirms, and ✊ undoes the last decision.</p>
+    <button id="go" disabled>Loading model…</button>
+    <button id="noCam">Use buttons only</button>
+    <div id="msg" role="status"></div>
+  </div>
+</div>
+
+<script type="module">
+import { FilesetResolver, GestureRecognizer, DrawingUtils }
+  from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+
+// ---------- sample data ----------
+const REQUESTS = [
+  { name:"Priya Nair", role:"Product Designer", color:"#7c5cff", type:"Annual leave", from:"Mon 14 Dec", to:"Wed 16 Dec", days:3,
+    balance:"12 → 9 days", team:"1 other off", reason:"Family wedding in Kochi." },
+  { name:"Omar Haddad", role:"Backend Engineer", color:"#0f9d8a", type:"Sick leave", from:"Tue 8 Dec", to:"Tue 8 Dec", days:1,
+    balance:"6 → 5 days", team:"No overlap", reason:"Fever, doctor's note attached." },
+  { name:"Fatima Al-Sayed", role:"HR Partner", color:"#e2622b", type:"Annual leave", from:"Sun 20 Dec", to:"Thu 31 Dec", days:10,
+    balance:"8 → −2 days", team:"3 of 7 off", reason:"Year-end travel with family.",
+    flag:"Exceeds balance by 2 days, and the team is under-staffed that week." },
+  { name:"Rahul Mehta", role:"QA Analyst", color:"#2f7de1", type:"Emergency leave", from:"Wed 9 Dec", to:"Thu 10 Dec", days:2,
+    balance:"3 → 1 day", team:"No overlap", reason:"Urgent family matter." },
+  { name:"Sara Khan", role:"Payroll Specialist", color:"#c43d7a", type:"Annual leave", from:"Mon 28 Dec", to:"Tue 29 Dec", days:2,
+    balance:"15 → 13 days", team:"2 of 4 off", reason:"Short break before year-end close.",
+    flag:"Overlaps payroll cut-off on 29 Dec." },
+  { name:"Arjun Iyer", role:"Frontend Engineer", color:"#5a8f29", type:"Unpaid leave", from:"Mon 4 Jan", to:"Fri 8 Jan", days:5,
+    balance:"Unpaid, no balance used", team:"No overlap", reason:"Moving house to Bengaluru." },
+];
+
+// ---------- state ----------
+let idx = 0;                 // current card
+const decisions = [];        // { i, kind }
+const LABEL = { approve:"Approved", reject:"Rejected", skip:"Later" };
+const COLOR = { approve:"var(--ok)", reject:"var(--no)", skip:"var(--skip)", undo:"var(--undo)" };
+
+function cardHTML(r, i, cls = "") {
+  const initials = r.name.split(" ").map((w) => w[0]).slice(0, 2).join("");
+  const range = r.from === r.to ? r.from : `${r.from} – ${r.to}`;
+  return `<article class="card ${cls}" data-i="${i}" aria-label="Leave request from ${esc(r.name)}">
+    <div class="stamp"></div>
+    <div class="who"><div class="avatar" style="background:${esc(r.color)}">${esc(initials)}</div>
+      <div><b>${esc(r.name)}</b><span>${esc(r.role)}</span></div></div>
+    <div><span class="type">${esc(r.type)}</span></div>
+    <div class="dates">${esc(range)}<small>${r.days} ${r.days === 1 ? "day" : "days"}</small></div>
+    <dl class="facts">
+      <div><dt>Balance after</dt><dd>${esc(r.balance)}</dd></div>
+      <div><dt>Team that week</dt><dd>${esc(r.team)}</dd></div>
+    </dl>
+    <p class="reason">${esc(r.reason)}</p>
+    ${r.flag ? `<div class="flag">⚠ ${esc(r.flag)}</div>` : ""}
+  </article>`;
+}
+
+function render(undoIn = false) {
+  const done = idx >= REQUESTS.length;
+  $("stack").hidden = done;
+  $("done").hidden = !done;
+  document.querySelectorAll("#actions button").forEach((b) => {
+    b.disabled = b.dataset.act === "undo" ? decisions.length === 0 : done;
+  });
+  $("progress").textContent = done ? "All done" : `${idx + 1} of ${REQUESTS.length}`;
+  if (done) return renderDone();
+  let html = "";
+  if (idx + 1 < REQUESTS.length) html += cardHTML(REQUESTS[idx + 1], idx + 1, "behind");
+  html += cardHTML(REQUESTS[idx], idx, undoIn ? "in-undo" : "");
+  $("stack").innerHTML = html;
+}
+
+function renderDone() {
+  const count = (k) => decisions.filter((d) => d.kind === k).length;
+  $("done").innerHTML = `<h2>Queue cleared</h2>
+    <div style="color:var(--dim)">${count("approve")} approved · ${count("reject")} rejected · ${count("skip")} for later</div>
+    <ul>${decisions.map((d) => `<li><span>${esc(REQUESTS[d.i].name)} · ${REQUESTS[d.i].days}d ${esc(REQUESTS[d.i].type.toLowerCase())}</span>
+      <b style="color:${COLOR[d.kind]}">${LABEL[d.kind]}</b></li>`).join("")}</ul>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button id="again" style="min-height:48px;padding:0 18px;border-radius:14px;border:0;background:var(--ok);color:#04261a;font-weight:700">Start over</button>
+      <span style="color:var(--dim);font-size:13px;align-self:center">✊ or Undo still works</span></div>`;
+  $("again").onclick = () => { idx = 0; decisions.length = 0; render(); };
+}
+
+function act(kind) {
+  if (kind === "undo") return undo();
+  if (idx >= REQUESTS.length) return;
+  const card = $("stack").querySelector(`.card[data-i="${idx}"]:not(.behind)`);
+  const stamp = card?.querySelector(".stamp");
+  if (stamp) { stamp.textContent = LABEL[kind]; stamp.style.color = COLOR[kind]; }
+  card?.classList.add(`out-${kind}`);
+  decisions.push({ i: idx, kind });
+  sfx[kind]();
+  say(`${LABEL[kind]}: ${REQUESTS[idx].name}`);
+  idx++;
+  const next = $("stack").querySelector(".card.behind");
+  next?.classList.remove("behind");
+  setTimeout(() => render(), 420);
+}
+
+function undo() {
+  const last = decisions.pop();
+  if (!last) { say("Nothing to undo"); return; }
+  idx = last.i;
+  sfx.undo();
+  say(`Undid ${LABEL[last.kind].toLowerCase()} for ${REQUESTS[idx].name}`);
+  render(true);
+}
+
+function say(text) { $("hint").textContent = text; }
+
+document.querySelectorAll("#actions button").forEach((b) => b.addEventListener("click", () => { initAudio(); act(b.dataset.act); }));
+document.addEventListener("keydown", (e) => {
+  const k = { ArrowRight:"approve", ArrowLeft:"reject", ArrowDown:"skip", z:"undo", Z:"undo" }[e.key];
+  if (k && $("intro") === null) act(k);
+});
+
+// ---------- sound ----------
+let actx, master;
+function initAudio() {
+  try {
+    if (!actx) { actx = new (window.AudioContext || window.webkitAudioContext)(); master = actx.createGain(); master.gain.value = 0.6; master.connect(actx.destination); }
+    if (actx.state === "suspended") actx.resume();
+  } catch {}
+}
+function tone(f, { dur = 0.18, type = "sine", vol = 0.3, when = 0, to } = {}) {
+  if (!actx) return;
+  const t = actx.currentTime + when, o = actx.createOscillator(), g = actx.createGain();
+  o.type = type; o.frequency.setValueAtTime(f, t); if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(master); o.start(t); o.stop(t + dur + 0.05);
+}
+const sfx = {
+  approve: () => { tone(523.25, { type:"triangle" }); tone(783.99, { type:"triangle", when:0.09, dur:0.25 }); },
+  reject:  () => { tone(330, { type:"triangle" }); tone(220, { type:"triangle", when:0.09, dur:0.3 }); },
+  skip:    () => tone(600, { dur:0.2, vol:0.2, to:420 }),
+  undo:    () => tone(300, { dur:0.22, vol:0.25, to:700 }),
+  tick:    () => tone(1200, { dur:0.05, vol:0.08 }),
+};
+
+// ---------- gestures ----------
+const GESTURE_TO_ACTION = { Thumb_Up:"approve", Thumb_Down:"reject", Open_Palm:"skip", Closed_Fist:"undo" };
+const EMOJI = { approve:"👍", reject:"👎", skip:"✋", undo:"✊" };
+const HOLD_MS = 900;
+const video = $("video"), overlay = $("overlay"), octx = overlay.getContext("2d");
+const draw = new DrawingUtils(octx);
+let recognizer, lastVideoTime = -1, lastT = performance.now();
+let holdAction = null, holdMs = 0, armed = true, clearFrames = 0;
+
+function setRing(kind, p) {
+  const fg = $("ringFg");
+  fg.style.stroke = kind ? COLOR[kind] : "transparent";
+  fg.setAttribute("stroke-dashoffset", String(100 - p * 100));
+  $("now").textContent = kind ? EMOJI[kind] : "";
+  document.querySelectorAll(".legend li[data-k]").forEach((li) => li.classList.toggle("on", li.dataset.k === kind));
+}
+
+function loop() {
+  const now = performance.now(), dt = now - lastT; lastT = now;
+  if (video.readyState >= 2 && video.currentTime !== lastVideoTime) {
+    lastVideoTime = video.currentTime;
+    if (overlay.width !== video.videoWidth) { overlay.width = video.videoWidth; overlay.height = video.videoHeight; }
+    const res = recognizer.recognizeForVideo(video, now);
+    octx.clearRect(0, 0, overlay.width, overlay.height);
+    for (const lm of res.landmarks || []) {
+      draw.drawConnectors(lm, GestureRecognizer.HAND_CONNECTIONS, { color:"#22c482", lineWidth:4 });
+      draw.drawLandmarks(lm, { color:"#fff", radius:3 });
+    }
+    const g = res.gestures?.[0]?.[0];
+    const kind = g && g.score > 0.6 ? GESTURE_TO_ACTION[g.categoryName] || null : null;
+    step(kind, dt);
+  }
+  requestAnimationFrame(loop);
+}
+
+function step(kind, dt) {
+  // after each decision, wait until the hand relaxes before accepting another one
+  if (!armed) {
+    clearFrames = kind ? 0 : clearFrames + 1;
+    if (clearFrames > 8) { armed = true; say("Ready for the next one."); }
+    setRing(null, 0);
+    return;
+  }
+  const usable = kind && (kind === "undo" ? decisions.length > 0 : idx < REQUESTS.length);
+  if (!usable) { holdAction = null; holdMs = 0; setRing(null, 0); return; }
+  if (kind !== holdAction) { holdAction = kind; holdMs = 0; sfx.tick(); }
+  holdMs += Math.min(dt, 100);
+  const p = Math.min(holdMs / HOLD_MS, 1);
+  setRing(kind, p);
+  if (p >= 1) {
+    act(kind);
+    armed = false; clearFrames = 0; holdAction = null; holdMs = 0;
+    setRing(null, 0);
+  }
+}
+
+// ---------- start ----------
+async function makeRecognizer(delegate) {
+  const files = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
+  return GestureRecognizer.createFromOptions(files, {
+    baseOptions: { modelAssetPath:"https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task", delegate },
+    runningMode:"VIDEO", numHands:1,
+  });
+}
+
+render();
+$("noCam").addEventListener("click", () => { initAudio(); $("intro").remove(); say("Buttons only. Arrow keys work too."); });
+
+try {
+  try { recognizer = await makeRecognizer("GPU"); }
+  catch { recognizer = await makeRecognizer("CPU"); }
+  $("go").disabled = false; $("go").textContent = "Start camera";
+} catch (e) {
+  $("msg").textContent = "Couldn't load the gesture model. You can still use the buttons.";
+}
+
+$("go").addEventListener("click", async () => {
+  $("go").disabled = true;
+  initAudio();
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video:{ facingMode:"user", width:{ ideal:640 }, height:{ ideal:480 } }, audio:false });
+    video.srcObject = stream; await video.play();
+    $("camOff").remove();
+    $("intro").remove();
+    lastT = performance.now();
+    requestAnimationFrame(loop);
+  } catch (e) {
+    $("msg").textContent = e.name === "NotAllowedError"
+      ? "Camera permission was blocked. Allow it in site settings, or use buttons only."
+      : "Couldn't start the camera. You can use buttons only.";
+    $("go").disabled = false;
+  }
+});
+</script>
+</body>
+</html>
