@@ -82,9 +82,9 @@
   #cam { position:relative; width:132px; height:132px; border-radius:20px; overflow:hidden; background:#000; }
   #cam video, #cam canvas { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; transform:scaleX(-1); }
   #cam .off { position:absolute; inset:0; display:grid; place-items:center; text-align:center; font-size:12px; color:var(--dim); padding:10px; }
-  #ring { position:absolute; inset:0; width:100%; height:100%; transform:none; pointer-events:none; }
-  #ringFg { transition:stroke .15s; }
-  #now { position:absolute; left:0; right:0; bottom:6px; text-align:center; font-size:30px; line-height:1; text-shadow:0 2px 6px #000a; }
+  #frame { position:absolute; inset:0; border-radius:inherit; pointer-events:none; transition:box-shadow .15s; }
+  #holdBar { position:absolute; left:0; bottom:0; height:8px; width:0; border-radius:0 4px 4px 0; }
+  #now { position:absolute; left:0; right:0; bottom:14px; text-align:center; font-size:30px; line-height:1; text-shadow:0 2px 6px #000a; }
   .legend { display:grid; grid-template-columns:1fr 1fr; gap:6px 12px; margin:0; padding:0; list-style:none; font-size:14px; }
   .legend li { display:flex; align-items:center; gap:8px; color:var(--dim); border-radius:10px; padding:4px 6px; transition:background .15s,color .15s; }
   .legend li.on { background:#ffffff14; color:var(--ink); }
@@ -138,11 +138,8 @@
     <video id="video" playsinline muted autoplay></video>
     <canvas id="overlay"></canvas>
     <div class="off" id="camOff">Camera off</div>
-    <svg id="ring" viewBox="0 0 132 132" preserveAspectRatio="none" aria-hidden="true">
-      <rect x="4" y="4" width="124" height="124" rx="14" fill="none" stroke="#ffffff22" stroke-width="7" vector-effect="non-scaling-stroke"/>
-      <rect id="ringFg" x="4" y="4" width="124" height="124" rx="14" fill="none" stroke="var(--ok)" stroke-width="7" vector-effect="non-scaling-stroke"
-        pathLength="100" stroke-dasharray="100" stroke-dashoffset="100" stroke-linecap="round"/>
-    </svg>
+    <div id="frame" aria-hidden="true"></div>
+    <div id="holdBar" aria-hidden="true"></div>
     <div id="now"></div>
   </div>
   <ul class="legend">
@@ -165,7 +162,7 @@
   <div>
     <div class="big" aria-hidden="true">👍 👎 ✋</div>
     <h2>Approve leave<br>without touching</h2>
-    <p>Hold up a gesture for about a second to approve, reject or postpone each request. A ring fills while it confirms, and ✊ undoes the last decision.</p>
+    <p>Hold up a gesture for about a second to approve, reject or postpone each request. A bar fills while it confirms, and ✊ undoes the last decision.</p>
     <button id="go" disabled>Loading model…</button>
     <button id="noCam">Use buttons only</button>
     <div id="msg" role="status"></div>
@@ -315,9 +312,10 @@ let recognizer, lastVideoTime = -1, lastT = performance.now();
 let holdAction = null, holdMs = 0, armed = true, clearFrames = 0;
 
 function setRing(kind, p) {
-  const fg = $("ringFg");
-  fg.style.stroke = kind ? COLOR[kind] : "transparent";
-  fg.setAttribute("stroke-dashoffset", String(100 - p * 100));
+  const bar = $("holdBar");
+  bar.style.width = `${p * 100}%`;
+  bar.style.background = kind ? COLOR[kind] : "transparent";
+  $("frame").style.boxShadow = kind ? `inset 0 0 0 4px ${COLOR[kind]}` : "none";
   $("now").textContent = kind ? EMOJI[kind] : "";
   document.querySelectorAll(".legend li[data-k]").forEach((li) => li.classList.toggle("on", li.dataset.k === kind));
 }
