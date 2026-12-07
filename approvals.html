@@ -109,6 +109,28 @@
   #noCam { display:block; margin:14px auto 0; background:none; border:0; color:var(--dim); text-decoration:underline; min-height:44px; }
   #msg { color:var(--undo); font-size:14px; min-height:1.4em; margin-top:10px; }
   .big { font-size:44px; letter-spacing:6px; margin-bottom:14px; }
+
+  /* presentation layout: big camera left, cards right */
+  @media (min-width:900px) {
+    body { display:grid; height:100dvh; overflow:hidden;
+      grid-template-columns:minmax(0,1.3fr) minmax(380px,1fr);
+      grid-template-rows:auto auto minmax(0,1fr) auto;
+      grid-template-areas:"dock head" "dock sample" "dock main" "dock actions";
+      column-gap:clamp(24px,3vw,48px); padding:28px clamp(24px,3vw,48px); }
+    header { grid-area:head; padding:0 0 4px; }
+    header h1 { font-size:26px; }
+    .sample { grid-area:sample; padding:0; }
+    main { grid-area:main; padding:16px 0; }
+    #stack { height:min(440px, 100%); max-width:440px; }
+    #dock { grid-area:dock; grid-template-columns:minmax(0,1fr); max-width:none; align-content:center; gap:18px; padding:0; }
+    #cam { width:100%; height:auto; aspect-ratio:4 / 3; max-height:calc(100dvh - 160px); border-radius:28px; }
+    #now { font-size:72px; bottom:20px; }
+    .legend { grid-template-columns:repeat(4, minmax(0,1fr)); font-size:17px; gap:8px; }
+    .legend li { padding:10px 12px; justify-content:center; }
+    .legend .e { font-size:26px; }
+    #hint { text-align:center; font-size:15px; }
+    #actions { grid-area:actions; max-width:440px; padding:4px 0 0; margin:0; }
+  }
 </style>
 
 <section id="dock" aria-label="Gesture controls">
@@ -116,9 +138,9 @@
     <video id="video" playsinline muted autoplay></video>
     <canvas id="overlay"></canvas>
     <div class="off" id="camOff">Camera off</div>
-    <svg id="ring" viewBox="0 0 132 132" aria-hidden="true">
-      <rect x="4" y="4" width="124" height="124" rx="18" fill="none" stroke="#ffffff22" stroke-width="6"/>
-      <rect id="ringFg" x="4" y="4" width="124" height="124" rx="18" fill="none" stroke="var(--ok)" stroke-width="6"
+    <svg id="ring" viewBox="0 0 132 132" preserveAspectRatio="none" aria-hidden="true">
+      <rect x="4" y="4" width="124" height="124" rx="14" fill="none" stroke="#ffffff22" stroke-width="7" vector-effect="non-scaling-stroke"/>
+      <rect id="ringFg" x="4" y="4" width="124" height="124" rx="14" fill="none" stroke="var(--ok)" stroke-width="7" vector-effect="non-scaling-stroke"
         pathLength="100" stroke-dasharray="100" stroke-dashoffset="100" stroke-linecap="round"/>
     </svg>
     <div id="now"></div>
@@ -363,7 +385,7 @@ $("go").addEventListener("click", async () => {
   $("go").disabled = true;
   initAudio();
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ video:{ facingMode:"user", width:{ ideal:640 }, height:{ ideal:480 } }, audio:false });
+    const stream = await navigator.mediaDevices.getUserMedia({ video:{ facingMode:"user", width:{ ideal:1280 }, height:{ ideal:960 } }, audio:false });
     video.srcObject = stream; await video.play();
     $("camOff").remove();
     $("intro").remove();
