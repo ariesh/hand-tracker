@@ -183,13 +183,14 @@ const COLOR = { approve:"var(--ok)", reject:"var(--no)", skip:"var(--skip)", und
 
 function cardHTML(r, i, cls = "") {
   const initials = r.name.split(" ").map((w) => w[0]).slice(0, 2).join("");
-  const range = r.from === r.to ? r.from : `${r.from} – ${r.to}`;
+  const d = (s) => `<span style="white-space:nowrap">${esc(s)}</span>`;
+  const range = r.from === r.to ? d(r.from) : `${d(r.from)} – ${d(r.to)}`;
   return `<article class="card ${cls}" data-i="${i}" aria-label="Leave request from ${esc(r.name)}">
     <div class="stamp"></div>
     <div class="who"><div class="avatar" style="background:${esc(r.color)}">${esc(initials)}</div>
       <div><b>${esc(r.name)}</b><span>${esc(r.role)}</span></div></div>
     <div><span class="type">${esc(r.type)}</span></div>
-    <div class="dates">${esc(range)}<small>${r.days} ${r.days === 1 ? "day" : "days"}</small></div>
+    <div class="dates">${range}<small>${r.days} ${r.days === 1 ? "day" : "days"}</small></div>
     <dl class="facts">
       <div><dt>Balance after</dt><dd>${esc(r.balance)}</dd></div>
       <div><dt>Team that week</dt><dd>${esc(r.team)}</dd></div>
